@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>✨ 童话坦克大战 — Disney Fairy Tale Tanks</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,400&display=swap');
+body{background:radial-gradient(ellipse at center,#2d1b4e 0%,#0d0618 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:'PingFang SC','Microsoft YaHei','Playfair Display',serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#wrap{position:relative;display:flex;flex-direction:column;align-items:center;gap:0}
+canvas{display:block;border-radius:12px;box-shadow:0 0 60px rgba(193,24,91,0.25),0 0 120px rgba(122,31,162,0.15);max-width:100vw;max-height:100vh}
+#hud{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:10;justify-content:space-between;pointer-events:none;font-size:0.8rem;color:#f8bbd0;font-weight:700;text-shadow:0 0 8px rgba(193,24,91,0.5)}
+#hud.show{display:flex}
+#hud span{background:rgba(13,6,24,0.7);padding:4px 10px;border-radius:12px;border:1px solid rgba(193,24,91,0.3)}
+#mobile-ctrl{display:none;position:fixed;bottom:8px;left:0;right:0;z-index:20;justify-content:space-between;align-items:flex-end;padding:0 8px;gap:6px;pointer-events:none}
+#mobile-ctrl.show{display:flex}
+#joy{width:100px;height:100px;border-radius:50%;background:rgba(193,24,91,0.1);border:2px solid rgba(193,24,91,0.25);position:relative;pointer-events:auto;touch-action:none}
+#joy-thumb{width:32px;height:32px;border-radius:50%;background:rgba(233,30,99,0.5);position:absolute;top:34px;left:34px;box-shadow:0 0 14px rgba(233,30,99,0.4)}
+.mb{width:56px;height:56px;border-radius:50%;border:2px solid;pointer-events:auto;touch-action:manipulation;font-size:26px;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
+#mb-fire{border-color:rgba(233,30,99,0.6);background:rgba(233,30,99,0.2);color:#e91e63}
+#mb-fire:active{background:rgba(233,30,99,0.5);transform:scale(0.9)}
+#mb-bomb{border-color:rgba(255,183,77,0.6);background:rgba(255,183,77,0.2);color:#ffb74d;font-size:20px}
+#mb-bomb:active{background:rgba(255,183,77,0.5);transform:scale(0.9)}
+#mb-pause{width:38px;height:38px;border-radius:50%;border:2px solid rgba(255,255,255,0.3);background:rgba(255,255,255,0.08);color:#fff;font-size:14px;pointer-events:auto;touch-action:manipulation;display:flex;align-items:center;justify-content:center}
+@media(min-width:700px){#wrap{flex-direction:row;align-items:flex-start;gap:12px;padding:10px}}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="600" height="600"></canvas>
+  <div id="hud"><span id="hscore">⭐ 0</span><span id="hlives">❤️❤️❤️</span><span id="hlevel">Lv.1</span><span id="hinfo"></span></div>
+</div>
+<div id="mobile-ctrl">
+  <div id="joy"><div id="joy-thumb"></div></div>
+  <div class="mb" id="mb-pause">⏸</div>
+  <div class="mb" id="mb-bomb">💣</div>
+  <div class="mb" id="mb-fire">🔥</div>
+</div>
+<script>
+// ===================================================================
+// 童话坦克大战 — 美少女萌系重制版
+// 迪士尼童话风 | 美少女萌系美学 | 动态花瓣背景 | 自由移动
+// ===================================================================
+
+const CW=600,CH=600,GS=40,COLS=15,ROWS=15;
+const TANK_R=16,PLAYER_SPD=2.8,ENEMY_BASE_SPD=1.0,BULLET_SPD=7;
+
+// ==================== 音效 ====================
+let ac=null,mg=null;
+function ai(){if(ac)return;try{ac=new(window.AudioContext||window.webkitAudioContext)();mg=ac.createGain();mg.connect(ac.destination);mg.gain.value=0.25}catch(e){}}
+function ar(){if(ac&&ac.state==='suspended')ac.resume()}
+function tn(f,d,t,v){if(!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type=t||'sine';o.frequency.value=f;g.gain.setValueAtTime(v||0.1,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+d);o.connect(g);g.connect(mg);o.start();o.stop(ac.currentTime+d)}
+function ns(d,v,f){if(!ac)return;let bs=Math.floor(ac.sampleRate*d),bf=ac.createBuffer(1,bs,ac.sampleRate),da=bf.getChannelData(0);for(let i=0;i<bs;i++)da[i]=Math.random()*2-1;let s=ac.createBufferSource();s.buffer=bf;let g=ac.createGain();g.gain.setValueAtTime(v||0.1,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+d);if(f){let fl=ac.createBiquadFilter();fl.type='bandpass';fl.frequency.value=f;s.connect(fl);fl.connect(g)}else s.connect(g);g.connect(mg);s.start();s.stop(ac.currentTime+d)}
+function sx(){tn(900,0.06,'square',0.08)}
+function sh(){tn(180,0.08,'sawtooth',0.07)}
+function se(){ns(0.2,0.12,300);tn(50,0.2,'sine',0.08)}
+function sp(){tn(587,0.06,'sine',0.1);setTimeout(()=>tn(784,0.06,'sine',0.1),50);setTimeout(()=>tn(1047,0.1,'sine',0.1),100)}
+function sf(){tn(1400,0.25,'sine',0.12);tn(1800,0.15,'sine',0.08)}
+function sb(){ns(0.4,0.2,120);tn(35,0.4,'sine',0.15)}
+function sw(){[587,784,1047,1319].forEach((f,i)=>setTimeout(()=>tn(f,0.2,'sine',0.12),i*120))}
+function sg(){[440,349,294,220].forEach((f,i)=>setTimeout(()=>tn(f,0.22,'triangle',0.1),i*180))}
+function sm(){tn(659,0.08,'sine',0.08);setTimeout(()=>tn(784,0.08,'sine',0.08),70)}
+
+let bgmi=null,bgmOn=false;
+function bgmPlay(){
+  if(!ac||bgmOn)return;bgmOn=true;
+  // 可爱音乐盒风格旋律 — 高音甜美感
+  let notes=[784,880,988,784, 880,988,1175,988, 784,880,988,784, 659,784,880,659,
+             880,988,1175,880, 988,1175,1319,1175, 880,988,1175,880, 784,659,587,523];
+  let durs=[0.18,0.18,0.22,0.18, 0.18,0.22,0.28,0.22, 0.18,0.18,0.22,0.18, 0.18,0.22,0.28,0.22,
+            0.18,0.18,0.22,0.18, 0.18,0.22,0.28,0.22, 0.18,0.18,0.22,0.18, 0.18,0.22,0.28,0.22];
+  let i=0;
+  function pn(){
+    if(!bgmOn)return;
+    // 主旋律 — 三角波更柔和可爱
+    tn(notes[i],durs[i]*0.65,'triangle',0.045);
+    // 铺底 — 低八度正弦波
+    tn(notes[i]/2,durs[i]*0.65,'sine',0.02);
+    // 铃铛点缀 — 偶数拍加高音
+    if(i%2===0)tn(notes[i]*1.5,durs[i]*0.3,'sine',0.015);
+    i=(i+1)%notes.length;
+    bgmi=setTimeout(pn,durs[i]*1000);
+  }
+  pn();
+}
+function bgmStop(){bgmOn=false;if(bgmi){clearTimeout(bgmi);bgmi=null}}
+
+// ==================== 场景系统 ====================
+let scene='title', sceneTimer=0, sceneData={}, selectedSkin=0;
+
+// ==================== 游戏状态 ====================
+let st={
+  difficulty:'easy', level:1, unlockedLevels:1, score:0, lives:3,
+  playerLevel:1, skin:0, unlockedSkins:[0], bombs:0, frozen:false,
+  freezeTimer:0, paused:false, gameOver:false, won:false,
+  enemiesRemaining:0, enemiesOnScreen:0, enemySpawnCD:0,
+  invincible:0, missileActive:false, missileTimer:0,
+  map:[], player:null, enemies:[], bullets:[], powerUps:[],
+  particles:[], bgStars:[], shakeT:0, shakeI:0, fc:0
+};
+
+// 皮肤定义 — 美少女风格
+const SKINS=[
+  {name:'米奇甜心',icon:'🐭',desc:'经典米奇双耳甜心',unlock:0,body:'#f8bbd0',accent:'#fce4ec',earColor:'#333',bowColor:'#e91e63',eyeColor:'#4a148c'},
+  {name:'公主皇冠',icon:'👑',desc:'迪士尼公主水晶冠',unlock:3,body:'#e1bee7',accent:'#f3e5f5',earColor:'#c2185b',bowColor:'#ffd54f',eyeColor:'#1565c0'},
+  {name:'海洋奇缘',icon:'🐚',desc:'莫阿娜海浪贝壳',unlock:5,body:'#b3e5fc',accent:'#e1f5fe',earColor:'#01579b',bowColor:'#ff8a65',eyeColor:'#00695c'},
+  {name:'精灵之翼',icon:'🧚',desc:'小叮当精灵翅膀',unlock:7,body:'#ce93d8',accent:'#f3e5f5',earColor:'#6a1b9a',bowColor:'#e040fb',eyeColor:'#311b92'},
+  {name:'皇家骑士',icon:'⚜️',desc:'皇家金甲骑士',unlock:10,body:'#ffd54f',accent:'#fff8e1',earColor:'#e65100',bowColor:'#ff1744',eyeColor:'#b71c1c'}
+];
+
+// 关卡定义
+const LEVELS=[
+  {name:'🌸 梦幻花园',enemies:8,spdMul:0.7,rate:0.003},
+  {name:'🌿 魔法森林',enemies:10,spdMul:0.8,rate:0.005},
+  {name:'💧 镜湖仙境',enemies:12,spdMul:0.9,rate:0.006},
+  {name:'🏰 童话城堡',enemies:14,spdMul:1.0,rate:0.008},
+  {name:'🎭 假面舞会',enemies:16,spdMul:1.1,rate:0.01},
+  {name:'🌙 星月夜曲',enemies:18,spdMul:1.2,rate:0.012},
+  {name:'⚡ 雷鸣山谷',enemies:20,spdMul:1.3,rate:0.014},
+  {name:'🔥 龙焰之地',enemies:20,spdMul:1.4,rate:0.016},
+  {name:'💎 水晶宫殿',enemies:22,spdMul:1.5,rate:0.018},
+  {name:'👑 王者之巅',enemies:24,spdMul:1.7,rate:0.022}
+];
+
+function genMap(lvl){
+  let m=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  for(let r=12;r<15;r++)for(let c=5;c<10;c++)m[r][c]=0; // 玩家出生点
+  for(let r=0;r<2;r++)for(let c=0;c<15;c++)m[r][c]=0; // 敌人出生点
+  let d=lvl<=4?0.12:lvl<=7?0.16:0.2;
+  for(let r=2;r<12;r++)for(let c=0;c<15;c++){
+    if(m[r][c]!==0)continue;let rd=Math.random();
+    if(rd<d)m[r][c]=1;else if(rd<d+0.04)m[r][c]=2;else if(rd<d+0.09)m[r][c]=3;else if(lvl>=3&&rd<d+0.11)m[r][c]=4;
+  }
+  return m;
+}
+
+// ==================== 粒子系统 & 动态背景 ====================
+function initBgStars(){
+  st.bgStars=[];
+  for(let i=0;i<80;i++)st.bgStars.push({x:Math.random()*CW,y:Math.random()*CH,r:0.3+Math.random()*1.5,tw:Math.random()*Math.PI*2,ts:0.005+Math.random()*0.02,alpha:0.3+Math.random()*0.5});
+}
+// 飘落花瓣
+let bgPetals=[];
+function initBgPetals(){
+  bgPetals=[];
+  let petalChars=['🌸','💮','🏵️','🌺','✿','❀'];
+  for(let i=0;i<35;i++){
+    bgPetals.push({
+      x:Math.random()*CW, y:Math.random()*CH,
+      vx:(Math.random()-0.5)*0.8, vy:0.8+Math.random()*1.8,
+      size:6+Math.random()*8,
+      ch:petalChars[Math.floor(Math.random()*petalChars.length)],
+      rot:Math.random()*Math.PI*2, rs:(Math.random()-0.5)*0.04,
+      alpha:0.4+Math.random()*0.4
+    });
+  }
+}
+// 流动光点
+let bgSparkles=[];
+function initBgSparkles(){
+  bgSparkles=[];
+  for(let i=0;i<25;i++){
+    bgSparkles.push({
+      x:Math.random()*CW, y:Math.random()*CH,
+      vx:(Math.random()-0.5)*0.5, vy:-0.3-Math.random()*0.8,
+      size:1+Math.random()*2.5,
+      alpha:0.3+Math.random()*0.5,
+      tw:Math.random()*Math.PI*2, ts:0.03+Math.random()*0.06
+    });
+  }
+}
+
+function spP(x,y,t,c){
+  for(let i=0;i<c;i++){
+    let tp=t==='x'?'heart':t==='h'?'heart':'star';
+    let colors=t==='x'?['#ffb6c1','#f8bbd0','#ffd1dc','#ff69b4','#ff91a4','#fff']:t==='h'?['#ff69b4','#ffb6c1','#ff91a4']:['#ffd54f','#ffecb3','#fff8e1'];
+    st.particles.push({
+      x,y,l:25+Math.random()*30,c:colors[Math.floor(Math.random()*colors.length)],
+      s:3+Math.random()*6,
+      vx:(Math.random()-0.5)*3.5,vy:(Math.random()-0.5)*3.5-2.5,
+      tp,rot:Math.random()*Math.PI*2,rs:(Math.random()-0.5)*0.15
+    });
+  }
+}
+
+// ==================== 实体 ====================
+function mkTank(x,y,dir,isP){
+  return {x,y,dir,spd:isP?PLAYER_SPD:ENEMY_BASE_SPD,alive:true,isP,cd:0,rate:isP?14:60,mcd:0,mdir:dir,clr:isP?SKINS[st.skin].body:['#ffb6c1','#ff91a4','#f8bbd0','#ffd1dc'][Math.floor(Math.random()*4)]};
+}
+function mkBullet(x,y,dir,isP){
+  let dx=dir===1?BULLET_SPD:dir===3?-BULLET_SPD:0,dy=dir===2?BULLET_SPD:dir===0?-BULLET_SPD:0;
+  return {x,y,dx,dy,isP,alive:true,s:isP?4:3};
+}
+function mkPU(x,y){
+  let types=['star','clock','bomb','palette','missile','heart'],w=[0.25,0.15,0.15,0.15,0.15,0.15],r=Math.random(),cum=0,ti=0;
+  for(let i=0;i<types.length;i++){cum+=w[i];if(r<=cum){ti=i;break}}
+  return {x,y,tp:types[ti],alive:true,s:16,life:600,emoji:{star:'⭐',clock:'⏰',bomb:'💣',palette:'🎨',missile:'🚀',heart:'❤️'}[types[ti]]};
+}
+
+// ==================== 碰撞 ====================
+function clWall(x,y,r){
+  let l=x-r,rt=x+r,tp=y-r,b=y+r;
+  let cl=Math.floor(l/GS),cr=Math.floor((rt-1)/GS),ct=Math.floor(tp/GS),cb=Math.floor((b-1)/GS);
+  for(let rr=ct;rr<=cb;rr++)for(let cc=cl;cc<=cr;cc++){
+    if(rr<0||rr>=ROWS||cc<0||cc>=COLS)return true;
+    let tl=st.map[rr][cc];if(tl===1||tl===2||tl===4)return true;
+  }
+  return false;
+}
+function clTank(x,y,r,ex){
+  let all=[...st.enemies];if(st.player&&st.player.alive&&st.player!==ex)all.push(st.player);
+  for(let t of all){if(t===ex||!t.alive)continue;if(Math.abs(t.x-x)<r+TANK_R&&Math.abs(t.y-y)<r+TANK_R)return t}
+  return null;
+}
+function canMove(t,nx,ny){
+  if(nx-TANK_R<0||nx+TANK_R>CW||ny-TANK_R<0||ny+TANK_R>CH)return false;
+  if(clWall(nx,ny,TANK_R))return false;
+  if(clTank(nx,ny,TANK_R,t))return false;
+  return true;
+}
+
+// ==================== 绘制 — 美少女萌系坦克 ====================
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath()}
+
+function drawTank(ctx,t){
+  ctx.save();
+  let cx=t.x,cy=t.y,sk=t.isP?SKINS[st.skin]:null;
+  let sz=t.isP?34:28,hs=sz/2;
+  let bodyColor=t.isP?sk.body:'#f8bbd0',accentColor=t.isP?sk.accent:'#fce4ec';
+  let bowColor=t.isP?sk.bowColor:'#e91e63',eyeColor=t.isP?sk.eyeColor:'#4a148c';
+  let earColor=t.isP?sk.earColor:'#333';
+
+  // === 履带 — 柔和巧克力色 ===
+  ctx.fillStyle='#6d4c41';let tw=4;
+  rr(ctx,cx-hs-1,cy-hs+4,tw,sz-8,2);ctx.fill();
+  rr(ctx,cx+hs-tw+1,cy-hs+4,tw,sz-8,2);ctx.fill();
+  ctx.strokeStyle='#8d6e63';ctx.lineWidth=0.5;
+  for(let i=0;i<sz/5;i++){let ty=cy-hs+6+i*5;ctx.beginPath();ctx.moveTo(cx-hs,ty);ctx.lineTo(cx-hs+tw,ty);ctx.stroke();ctx.beginPath();ctx.moveTo(cx+hs-tw,ty);ctx.lineTo(cx+hs,ty);ctx.stroke()}
+
+  // === 车身 — 圆润胶囊形（头身比1:1.3） ===
+  let grad=ctx.createLinearGradient(cx-hs,cy-hs*0.8,cx+hs,cy+hs*0.6);
+  grad.addColorStop(0,bodyColor);grad.addColorStop(0.4,accentColor);grad.addColorStop(0.7,bodyColor);grad.addColorStop(1,accentColor);
+  ctx.fillStyle=grad;ctx.strokeStyle='rgba(255,255,255,0.4)';ctx.lineWidth=2;
+  rr(ctx,cx-hs,cy-hs*0.8,sz,sz*1.1,14);ctx.fill();ctx.stroke();
+
+  // 高光带
+  ctx.fillStyle='rgba(255,255,255,0.25)';
+  rr(ctx,cx-hs*0.6,cy-hs*0.7,hs*1.2,hs*0.3,6);ctx.fill();
+
+  // === 猫耳 (迪士尼米奇风格) ===
+  if(t.isP){
+    let er=hs*0.28,ex=hs*0.5,ey=hs*0.65;
+    // 左耳
+    ctx.fillStyle=earColor;
+    ctx.beginPath();ctx.ellipse(cx-ex,cy-ey,er,er*1.2,0.25,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.2)';ctx.beginPath();ctx.ellipse(cx-ex,cy-ey,er*0.5,er*0.6,0.25,0,Math.PI*2);ctx.fill();
+    // 右耳
+    ctx.fillStyle=earColor;
+    ctx.beginPath();ctx.ellipse(cx+ex,cy-ey,er,er*1.2,-0.25,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.2)';ctx.beginPath();ctx.ellipse(cx+ex,cy-ey,er*0.5,er*0.6,-0.25,0,Math.PI*2);ctx.fill();
+  }
+
+  // === 蝴蝶结 🎀 ===
+  if(t.isP){
+    let bx=cx,by=cy-hs*0.45;
+    // 左翼
+    ctx.fillStyle=bowColor;ctx.strokeStyle='rgba(255,255,255,0.5)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(bx-hs*0.28,by,hs*0.2,hs*0.13,-0.3,0,Math.PI*2);ctx.fill();ctx.stroke();
+    // 右翼
+    ctx.beginPath();ctx.ellipse(bx+hs*0.28,by,hs*0.2,hs*0.13,0.3,0,Math.PI*2);ctx.fill();ctx.stroke();
+    // 中心结
+    ctx.fillStyle='rgba(255,255,255,0.8)';ctx.beginPath();ctx.arc(bx,by,hs*0.08,0,Math.PI*2);ctx.fill();
+    // 飘带
+    ctx.fillStyle=bowColor;ctx.globalAlpha=0.7;
+    ctx.beginPath();ctx.moveTo(bx-hs*0.06,by+hs*0.06);ctx.lineTo(bx-hs*0.15,by+hs*0.25);ctx.lineTo(bx,by+hs*0.15);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(bx+hs*0.06,by+hs*0.06);ctx.lineTo(bx+hs*0.15,by+hs*0.25);ctx.lineTo(bx,by+hs*0.15);ctx.closePath();ctx.fill();
+    ctx.globalAlpha=1;
+  }
+
+  // === 大眼 — 动漫风格 ===
+  let eo=hs*0.32,er=hs*0.26;
+  // 眼白
+  ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,0.15)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.ellipse(cx-eo,cy-hs*0.1,er,er*1.15,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.ellipse(cx+eo,cy-hs*0.1,er,er*1.15,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  // 虹膜
+  ctx.fillStyle=eyeColor;
+  ctx.beginPath();ctx.arc(cx-eo,cy-hs*0.1,er*0.7,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(cx+eo,cy-hs*0.1,er*0.7,0,Math.PI*2);ctx.fill();
+  // 瞳孔
+  ctx.fillStyle='#111';
+  ctx.beginPath();ctx.arc(cx-eo,cy-hs*0.1,er*0.35,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(cx+eo,cy-hs*0.1,er*0.35,0,Math.PI*2);ctx.fill();
+  // 主高光 (大)
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(cx-eo+er*0.2,cy-hs*0.1-er*0.3,er*0.28,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(cx+eo+er*0.2,cy-hs*0.1-er*0.3,er*0.28,0,Math.PI*2);ctx.fill();
+  // 副高光 (小)
+  ctx.beginPath();ctx.arc(cx-eo-er*0.15,cy-hs*0.1-er*0.15,er*0.12,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(cx+eo-er*0.15,cy-hs*0.1-er*0.15,er*0.12,0,Math.PI*2);ctx.fill();
+
+  // === 腮红 ===
+  ctx.fillStyle='rgba(255,140,160,0.4)';
+  ctx.beginPath();ctx.ellipse(cx-hs*0.55,cy+hs*0.15,hs*0.22,hs*0.12,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(cx+hs*0.55,cy+hs*0.15,hs*0.22,hs*0.12,0,0,Math.PI*2);ctx.fill();
+
+  // === 小嘴 ===
+  ctx.strokeStyle='rgba(200,50,80,0.5)';ctx.lineWidth=1;ctx.lineCap='round';
+  ctx.beginPath();ctx.arc(cx,cy+hs*0.25,hs*0.1,0.1,Math.PI-0.1);ctx.stroke();
+
+  // === 炮管 — 短萌风格 ===
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(t.dir*Math.PI/2);
+  ctx.fillStyle='#8d6e63';rr(ctx,-3,-hs*0.55,6,hs*0.55,3);ctx.fill();
+  ctx.fillStyle='#a1887f';rr(ctx,-2,-hs*0.55,4,4,1.5);ctx.fill();
+  // 炮管蝴蝶结装饰
+  ctx.fillStyle=bowColor;ctx.globalAlpha=0.8;
+  ctx.beginPath();ctx.ellipse(-5,-hs*0.3,3,2,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(5,-hs*0.3,3,2,0,0,Math.PI*2);ctx.fill();
+  ctx.globalAlpha=1;
+  ctx.restore();
+
+  // === 玩家等级星 ===
+  if(t.isP&&st.playerLevel>=2){
+    ctx.fillStyle='#ffd54f';ctx.font='bold 9px serif';ctx.textAlign='center';
+    ctx.fillText('★'.repeat(st.playerLevel-1),cx,cy-hs*0.9);
+  }
+
+  // === 冻结效果 ===
+  if(st.frozen&&!t.isP){ctx.fillStyle='rgba(135,206,235,0.35)';rr(ctx,cx-hs-3,cy-hs*0.8-3,sz+6,sz*1.1+6,10);ctx.fill();ctx.strokeStyle='#87ceeb';ctx.lineWidth=2;rr(ctx,cx-hs-3,cy-hs*0.8-3,sz+6,sz*1.1+6,10);ctx.stroke()}
+  ctx.restore();
+}
+
+function drawTile(ctx,tile,x,y){
+  let px=x*GS,py=y*GS;
+  if(tile===0){
+    // 地面 — 柔和薰衣草
+    ctx.fillStyle='#3d2a5c';ctx.fillRect(px,py,GS,GS);
+    ctx.fillStyle='#4a3570';ctx.fillRect(px,py,GS,1);ctx.fillRect(px,py,1,GS);
+  }
+  else if(tile===1){
+    // 童话砖墙 — 樱花粉浮雕
+    let g=ctx.createLinearGradient(px,py,px+GS,py+GS);
+    g.addColorStop(0,'#f8bbd0');g.addColorStop(0.5,'#fce4ec');g.addColorStop(1,'#f48fb1');
+    ctx.fillStyle=g;ctx.fillRect(px+1,py+1,GS-2,GS-2);
+    ctx.strokeStyle='rgba(255,255,255,0.5)';ctx.lineWidth=1.5;
+    ctx.strokeRect(px+3,py+3,GS-6,GS-6);
+    ctx.fillStyle='rgba(255,255,255,0.2)';ctx.fillRect(px+3,py+3,GS-6,3);ctx.fillRect(px+3,py+3,3,GS-6);
+    // 藤蔓花纹
+    ctx.strokeStyle='rgba(255,215,0,0.4)';ctx.lineWidth=0.8;
+    ctx.beginPath();ctx.arc(px+GS/2,py+GS/2,7,0,Math.PI*2);ctx.stroke();
+    ctx.beginPath();ctx.arc(px+GS/2,py+GS/2,3.5,0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle='rgba(255,215,0,0.5)';ctx.beginPath();ctx.arc(px+GS/2,py+GS/2,2,0,Math.PI*2);ctx.fill();
+  }
+  else if(tile===2){
+    // 钢铁墙 — 暗金浮雕
+    let g=ctx.createLinearGradient(px,py,px+GS,py+GS);
+    g.addColorStop(0,'#8d6e63');g.addColorStop(1,'#6d4c41');
+    ctx.fillStyle=g;ctx.fillRect(px+1,py+1,GS-2,GS-2);
+    ctx.strokeStyle='#ffd54f';ctx.lineWidth=1.5;ctx.strokeRect(px+3,py+3,GS-6,GS-6);
+    ctx.fillStyle='#a1887f';ctx.fillRect(px+4,py+4,GS-8,GS-8);
+    ctx.strokeStyle='rgba(255,215,0,0.5)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(px+4,py+GS/2);ctx.lineTo(px+GS-4,py+GS/2);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(px+GS/2,py+4);ctx.lineTo(px+GS/2,py+GS-4);ctx.stroke();
+  }
+  else if(tile===3){
+    // 玫瑰花园 — 精致玫瑰花丛
+    ctx.fillStyle='#3d2a5c';ctx.fillRect(px,py,GS,GS);
+    let roses=['#ffb6c1','#f8bbd0','#ff91a4','#ffd1dc','#ff69b4'];
+    for(let i=0;i<5;i++){
+      let rx=px+5+Math.random()*(GS-10),ry=py+5+Math.random()*(GS-10);
+      let rc=roses[Math.floor(Math.random()*roses.length)];
+      for(let j=3;j>=1;j--){
+        ctx.fillStyle=rc;ctx.globalAlpha=0.5+j*0.18;
+        ctx.beginPath();ctx.arc(rx,ry,1.5+j*1.5,0,Math.PI*2);ctx.fill();
+      }
+      ctx.globalAlpha=1;
+      ctx.fillStyle='#ffe082';ctx.beginPath();ctx.arc(rx,ry,1.5,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#81c784';ctx.beginPath();ctx.ellipse(rx+3,ry-2,3,1.5,0.5,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.ellipse(rx-3,ry-2,3,1.5,-0.5,0,Math.PI*2);ctx.fill();
+    }
+    if(st.fc%50<25){ctx.fillStyle='#f8bbd0';ctx.font='7px serif';ctx.globalAlpha=0.7;ctx.fillText('🌸',px+GS/2-6,py+GS/2+3);ctx.globalAlpha=1}
+  }
+  else if(tile===4){
+    // 魔法水域 — 星尘水面
+    let g=ctx.createLinearGradient(px,py,px,py+GS);
+    g.addColorStop(0,'#1a237e');g.addColorStop(0.5,'#3949ab');g.addColorStop(1,'#1a237e');
+    ctx.fillStyle=g;ctx.fillRect(px,py,GS,GS);
+    ctx.fillStyle='rgba(255,255,255,0.15)';
+    let wo=(st.fc*2+x+y)%20;
+    for(let w=0;w<3;w++)ctx.fillRect(px,py+6+w*12+wo/3,GS,2);
+    ctx.fillStyle='rgba(255,255,255,0.25)';ctx.fillRect(px,py+3+wo/2,GS,1);
+    if(st.fc%30<15){ctx.fillStyle='rgba(255,255,255,0.5)';ctx.beginPath();ctx.arc(px+GS/2,py+GS/2,2.5,0,Math.PI*2);ctx.fill()}
+  }
+}
+
+function drawBullet(ctx,b){
+  ctx.save();ctx.fillStyle=b.isP?'#ffd54f':'#ff5252';ctx.shadowColor=b.isP?'#ffd54f':'#ff5252';ctx.shadowBlur=8;
+  // 星形子弹
+  if(b.isP){ctx.fillStyle='#ffd54f';ctx.font='12px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('★',b.x,b.y)}
+  else{ctx.beginPath();ctx.arc(b.x,b.y,b.s,0,Math.PI*2);ctx.fill()}
+  ctx.restore();
+}
+
+function drawPU(ctx,pu){
+  let pulse=1+Math.sin(st.fc*0.1)*0.12;
+  ctx.save();ctx.translate(pu.x,pu.y);ctx.scale(pulse,pulse);
+  ctx.fillStyle='rgba(255,215,0,0.15)';ctx.beginPath();ctx.arc(0,0,pu.s,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.9)';ctx.strokeStyle='rgba(255,215,0,0.7)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(0,0,pu.s-2,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.font=(pu.s-4)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(pu.emoji,0,1);
+  ctx.restore();
+}
+
+// ==================== 场景渲染 ====================
+function drawBgStars(ctx){
+  for(let s of st.bgStars){
+    let a=s.alpha*(0.5+0.5*Math.sin(st.fc*s.ts+s.tw));
+    ctx.fillStyle='rgba(255,255,255,'+a+')';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();
+  }
+}
+
+function drawTitleScreen(ctx){
+  // 星空背景
+  drawBgStars(ctx);
+  // 浮动装饰
+  for(let i=0;i<30;i++){
+    let y=CH*0.35+Math.sin(st.fc*0.02+i*0.7)*30;
+    let x=CW*0.2+(i%10)*CW*0.07;
+    ctx.fillStyle='rgba(255,215,0,'+(0.3+Math.sin(st.fc*0.05+i)*0.3)+')';
+    ctx.font='8px serif';ctx.fillText('✨',x,y);
+  }
+  // 标题
+  ctx.fillStyle='#f8bbd0';ctx.font='bold 38px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.shadowColor='rgba(255,105,180,0.7)';ctx.shadowBlur=25;
+  ctx.fillText('✨ 童话坦克大战 ✨',CW/2,CH*0.24);
+  ctx.shadowBlur=0;
+  ctx.fillStyle='rgba(255,255,255,0.55)';ctx.font='italic 15px "Playfair Display",serif';
+  ctx.fillText('~ Disney Fairy Tale Dream ~',CW/2,CH*0.32);
+  // 装饰线
+  ctx.strokeStyle='rgba(255,105,180,0.5)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(CW*0.25,CH*0.37);ctx.lineTo(CW*0.75,CH*0.37);ctx.stroke();
+  ctx.fillStyle='#ffb6c1';ctx.font='10px serif';ctx.fillText('🌸  ♡  🌸',CW/2,CH*0.40);
+  // 按钮
+  drawButton(ctx,'✨ 开始游戏',CW/2,CH*0.52,true);
+  drawButton(ctx,'� 皮肤收藏',CW/2,CH*0.62,false);
+  drawButton(ctx,'📖 操作教学',CW/2,CH*0.72,false);
+  // 版本
+  ctx.fillStyle='rgba(255,255,255,0.25)';ctx.font='10px sans-serif';ctx.fillText('v2.0 — 美少女萌系 · 迪士尼童话',CW/2,CH*0.95);
+  ctx.textAlign='start';
+}
+
+function drawButton(ctx,text,x,y,hl){
+  let w=220,h=44;
+  ctx.fillStyle=hl?'rgba(255,105,180,0.75)':'rgba(255,255,255,0.06)';
+  ctx.strokeStyle=hl?'rgba(255,255,255,0.6)':'rgba(255,255,255,0.2)';ctx.lineWidth=1.5;
+  rr(ctx,x-w/2,y-h/2,w,h,22);ctx.fill();ctx.stroke();
+  if(hl){ctx.fillStyle='rgba(255,255,255,0.1)';rr(ctx,x-w/2+2,y-h/2+2,w-4,h/2,20);ctx.fill()}
+  ctx.fillStyle=hl?'#fff':'rgba(255,255,255,0.75)';ctx.font='bold 16px "PingFang SC","Microsoft YaHei",sans-serif';ctx.textAlign='center';
+  ctx.fillText(text,x,y+6);ctx.textAlign='start';
+}
+
+function drawDifficultyScreen(ctx){
+  drawBgStars(ctx);
+  ctx.fillStyle='#f8bbd0';ctx.font='bold 28px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.shadowColor='rgba(255,105,180,0.5)';ctx.shadowBlur=15;ctx.fillText('🎀 选择难度',CW/2,CH*0.2);ctx.shadowBlur=0;
+  drawButton(ctx,'🌸 简易模式 (3条命)',CW/2,CH*0.38,true);
+  drawButton(ctx,'⚔️ 困难模式 (1条命)',CW/2,CH*0.50,false);
+  drawButton(ctx,'♾️ 无限模式',CW/2,CH*0.62,false);
+  drawButton(ctx,'← 返回',CW/2,CH*0.78,false);
+  ctx.textAlign='start';
+}
+
+function drawLevelSelect(ctx){
+  drawBgStars(ctx);
+  ctx.fillStyle='#f8bbd0';ctx.font='bold 28px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.shadowColor='rgba(255,105,180,0.5)';ctx.shadowBlur=15;ctx.fillText('🌸 选择关卡',CW/2,CH*0.12);ctx.shadowBlur=0;
+  let cols=5,rows=2,startX=CW*0.12,startY=CH*0.22,gapX=CW*0.16,gapY=CH*0.2;
+  for(let i=0;i<10;i++){
+    let lx=startX+(i%cols)*gapX,ly=startY+Math.floor(i/cols)*gapY;
+    let unlocked=i<st.unlockedLevels;
+    ctx.fillStyle=unlocked?'rgba(233,30,99,0.7)':'rgba(255,255,255,0.06)';
+    ctx.strokeStyle=unlocked?'rgba(255,255,255,0.5)':'rgba(255,255,255,0.15)';ctx.lineWidth=1.5;
+    rr(ctx,lx-30,ly-22,60,44,12);ctx.fill();ctx.stroke();
+    ctx.fillStyle=unlocked?'#fff':'rgba(255,255,255,0.3)';ctx.font='bold 18px sans-serif';
+    ctx.fillText(unlocked?(i+1):'🔒',lx,ly+7);
+    ctx.fillStyle='rgba(255,255,255,0.5)';ctx.font='9px sans-serif';
+    ctx.fillText(unlocked?LEVELS[i].name:'',lx,ly+22);
+  }
+  drawButton(ctx,'← 返回',CW/2,CH*0.85,false);
+  ctx.textAlign='start';
+}
+
+function drawTutorialScreen(ctx){
+  drawBgStars(ctx);
+  ctx.fillStyle='#f8bbd0';ctx.font='bold 28px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.shadowColor='rgba(255,105,180,0.5)';ctx.shadowBlur=15;ctx.fillText('📖 操作教学',CW/2,CH*0.12);ctx.shadowBlur=0;
+  let tips=[
+    ['⌨️ WASD / 方向键','移动坦克'],
+    ['🔥 空格键','发射炮弹'],
+    ['💣 F 键','投掷炸弹'],
+    ['⏸ ESC','暂停游戏'],
+    ['📱 手机端','虚拟摇杆+按钮'],
+    ['⭐ 拾取道具','升级/冻结/炸弹/皮肤/导弹/回血'],
+    ['🎯 消灭所有敌人','通过关卡'],
+    ['🏆 通关解锁','新皮肤奖励'],
+  ];
+  tips.forEach((t,i)=>{
+    ctx.fillStyle='rgba(255,255,255,0.08)';ctx.strokeStyle='rgba(255,255,255,0.15)';ctx.lineWidth=1;
+    rr(ctx,CW*0.1,CH*0.2+i*50,560,40,10);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font='bold 15px sans-serif';ctx.textAlign='left';
+    ctx.fillText(t[0],CW*0.13,CH*0.25+i*50);
+    ctx.fillStyle='rgba(255,255,255,0.5)';ctx.font='13px sans-serif';ctx.textAlign='right';
+    ctx.fillText(t[1],CW*0.87,CH*0.25+i*50);
+  });
+  ctx.textAlign='center';
+  drawButton(ctx,'🚀 开始战斗！',CW/2,CH*0.82,true);
+  drawButton(ctx,'← 返回',CW/2,CH*0.92,false);
+  ctx.textAlign='start';
+}
+
+function drawSkinScreen(ctx){
+  drawBgStars(ctx);
+  ctx.fillStyle='#f8bbd0';ctx.font='bold 28px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.fillText('� 皮肤收藏',CW/2,CH*0.1);
+  let cols=5,startX=CW*0.08,gapX=CW*0.17;
+  for(let i=0;i<SKINS.length;i++){
+    let sx=startX+i*gapX,sy=CH*0.22;
+    let unlocked=st.unlockedSkins.includes(i);
+    ctx.fillStyle=unlocked?'rgba(233,30,99,0.6)':'rgba(255,255,255,0.05)';
+    ctx.strokeStyle=i===st.skin?'rgba(255,215,0,0.8)':unlocked?'rgba(255,255,255,0.4)':'rgba(255,255,255,0.1)';
+    ctx.lineWidth=i===st.skin?3:1.5;
+    rr(ctx,sx-32,sy-30,64,64,12);ctx.fill();ctx.stroke();
+    if(i===st.skin){ctx.fillStyle='rgba(255,215,0,0.8)';ctx.font='bold 10px sans-serif';ctx.fillText('✓ 使用中',sx,sy-38)}
+    ctx.fillStyle=unlocked?SKINS[i].body:'#555';ctx.beginPath();ctx.arc(sx,sy-2,14,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff';ctx.font='22px serif';ctx.fillText(unlocked?SKINS[i].icon:'🔒',sx,sy+18);
+    ctx.fillStyle='rgba(255,255,255,0.6)';ctx.font='9px sans-serif';
+    ctx.fillText(unlocked?SKINS[i].name:'第'+(SKINS[i].unlock||0)+'关解锁',sx,sy+36);
+    ctx.fillStyle='rgba(255,255,255,0.35)';ctx.font='7px sans-serif';
+    ctx.fillText(unlocked?SKINS[i].desc:'',sx,sy+48);
+  }
+  drawButton(ctx,'← 返回',CW/2,CH*0.55,false);
+  ctx.textAlign='start';
+}
+
+function drawWinScreen(ctx){
+  drawBgStars(ctx);
+  ctx.fillStyle='#ffd54f';ctx.font='bold 34px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.shadowColor='rgba(255,215,0,0.6)';ctx.shadowBlur=25;ctx.fillText('🎉 关卡通过！',CW/2,CH*0.22);ctx.shadowBlur=0;
+  ctx.fillStyle='#fff';ctx.font='18px sans-serif';ctx.fillText('得分: '+st.score,CW/2,CH*0.32);
+  // 检查是否有新皮肤解锁
+  let newSkin=null;
+  for(let i=0;i<SKINS.length;i++){if(SKINS[i].unlock===st.level&&!st.unlockedSkins.includes(i)){newSkin=i;break}}
+  if(newSkin!==null){
+    st.unlockedSkins.push(newSkin);
+    ctx.fillStyle='#ffd54f';ctx.font='bold 20px sans-serif';ctx.fillText('🏆 解锁新皮肤: '+SKINS[newSkin].name+'！',CW/2,CH*0.44);
+    ctx.fillStyle=SKINS[newSkin].body;ctx.beginPath();ctx.arc(CW/2,CH*0.56,22,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff';ctx.font='28px serif';ctx.fillText(SKINS[newSkin].icon,CW/2,CH*0.58);
+  }
+  if(st.level<10){drawButton(ctx,'▶ 下一关',CW/2,CH*0.72,true)}
+  else{ctx.fillStyle='#ffd54f';ctx.font='bold 24px sans-serif';ctx.fillText('👑 全部通关！你是王者！',CW/2,CH*0.72)}
+  drawButton(ctx,'🔄 重新开始',CW/2,CH*0.82,false);
+  drawButton(ctx,'🏠 返回主菜单',CW/2,CH*0.92,false);
+  ctx.textAlign='start';
+}
+
+function drawGameOverScreen(ctx){
+  drawBgStars(ctx);
+  ctx.fillStyle='#ffb6c1';ctx.font='bold 34px "Playfair Display","PingFang SC",serif';ctx.textAlign='center';
+  ctx.shadowColor='rgba(255,105,180,0.5)';ctx.shadowBlur=20;ctx.fillText('💔 游戏结束',CW/2,CH*0.32);ctx.shadowBlur=0;
+  ctx.fillStyle='#fff';ctx.font='16px sans-serif';ctx.fillText('得分: '+st.score+'  关卡: '+st.level,CW/2,CH*0.42);
+  drawButton(ctx,'🔄 重试本关',CW/2,CH*0.55,true);
+  drawButton(ctx,'🏠 返回主菜单',CW/2,CH*0.65,false);
+  ctx.textAlign='start';
+}
+
+function drawPauseScreen(ctx){
+  ctx.fillStyle='rgba(0,0,0,0.5)';ctx.fillRect(0,0,CW,CH);
+  ctx.fillStyle='#fff';ctx.font='bold 30px "Playfair Display",serif';ctx.textAlign='center';
+  ctx.fillText('⏸ 暂停中',CW/2,CH*0.4);
+  ctx.fillStyle='rgba(255,255,255,0.6)';ctx.font='15px sans-serif';ctx.fillText('按 ESC 或点击画面继续',CW/2,CH*0.48);
+  ctx.textAlign='start';
+}
+
+// ==================== 游戏逻辑 ====================
+function initLevel(){
+  let lvl=LEVELS[st.level-1];
+  st.map=genMap(st.level);
+  st.player=mkTank(7*GS+GS/2,14*GS+GS/2,0,true);
+  st.enemies=[];st.bullets=[];st.powerUps=[];st.particles=[];
+  st.enemiesRemaining=lvl.enemies;st.enemiesOnScreen=0;st.enemySpawnCD=0;
+  st.frozen=false;st.freezeTimer=0;st.won=false;st.gameOver=false;st.paused=false;
+  st.invincible=60;st.missileActive=false;st.missileTimer=0;
+  if(st.difficulty==='hard')st.lives=1;
+  if(st.playerLevel===1)st.player.rate=14;else if(st.playerLevel===2)st.player.rate=10;else if(st.playerLevel===3)st.player.rate=7;else st.player.rate=4;
+  updateHUD();
+}
+
+function spawnEnemy(){
+  if(st.enemiesRemaining<=0||st.enemiesOnScreen>=4)return;
+  let sps=[{x:1,y:0},{x:7,y:0},{x:13,y:0}],sp=sps[Math.floor(Math.random()*sps.length)];
+  let sx=sp.x*GS+GS/2,sy=sp.y*GS+GS/2;
+  if(clTank(sx,sy,TANK_R,null)||clWall(sx,sy,TANK_R))return;
+  let e=mkTank(sx,sy,2,false);
+  e.spd=ENEMY_BASE_SPD*LEVELS[st.level-1].spdMul;
+  e.rate=Math.max(25,70-st.level*4);
+  st.enemies.push(e);st.enemiesRemaining--;st.enemiesOnScreen++;
+}
+
+function playerShoot(){
+  if(!st.player||!st.player.alive||st.player.cd>0)return;
+  let p=st.player,bx=p.x+(p.dir===1?TANK_R+2:p.dir===3?-TANK_R-2:0),by=p.y+(p.dir===2?TANK_R+2:p.dir===0?-TANK_R-2:0);
+  st.bullets.push(mkBullet(bx,by,p.dir,true));p.cd=st.player.rate;
+  if(st.playerLevel>=3)st.bullets.push(mkBullet(bx+(p.dir%2===0?7:0),by+(p.dir%2===1?7:0),p.dir,true));
+  if(st.playerLevel>=4)st.bullets.push(mkBullet(bx-(p.dir%2===0?7:0),by-(p.dir%2===1?7:0),p.dir,true));
+  sx();
+}
+
+function enemyShoot(e){
+  if(e.cd>0||st.frozen)return;
+  let bx=e.x+(e.dir===1?16:e.dir===3?-16:0),by=e.y+(e.dir===2?16:e.dir===0?-16:0);
+  st.bullets.push(mkBullet(bx,by,e.dir,false));e.cd=e.rate;tn(350,0.05,'square',0.06);
+}
+
+function throwBomb(){
+  if(st.bombs<=0||!st.player||!st.player.alive)return;st.bombs--;
+  let p=st.player,bx=p.x,by=p.y;
+  if(p.dir===0)by-=70;else if(p.dir===2)by+=70;else if(p.dir===1)bx+=70;else bx-=70;
+  bx=Math.max(60,Math.min(CW-60,bx));by=Math.max(60,Math.min(CH-60,by));
+  let r=75;spP(bx,by,'x',25);st.shakeT=12;st.shakeI=5;sb();
+  let cl=Math.floor((bx-r)/GS),cr=Math.floor((bx+r)/GS),ct=Math.floor((by-r)/GS),cb=Math.floor((by+r)/GS);
+  for(let rr=ct;rr<=cb;rr++)for(let cc=cl;cc<=cr;cc++)if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS&&st.map[rr][cc]===1){let cx=cc*GS+GS/2,cy=rr*GS+GS/2;if(Math.hypot(cx-bx,cy-by)<r){st.map[rr][cc]=0;spP(cx,cy,'x',6)}}
+  for(let e of st.enemies)if(e.alive&&Math.hypot(e.x-bx,e.y-by)<r)destroyEnemy(e);
+  updateHUD();
+}
+
+function destroyEnemy(e){
+  e.alive=false;st.enemiesOnScreen--;st.score+=100;spP(e.x,e.y,'x',12);se();
+  if(Math.random()<0.25)st.powerUps.push(mkPU(e.x,e.y));updateHUD();
+}
+
+function hitPlayer(){
+  if(st.invincible>0)return;st.invincible=90;st.lives--;st.shakeT=8;st.shakeI=3;
+  spP(st.player.x,st.player.y,'x',15);tn(140,0.25,'sawtooth',0.12);updateHUD();
+  if(st.lives<=0){st.player.alive=false;st.gameOver=true;bgmStop();sg();scene='gameover'}
+}
+
+function collectPU(pu){
+  pu.alive=false;sp();
+  switch(pu.tp){
+    case'star':if(st.playerLevel<4){st.playerLevel++;if(st.playerLevel===2)st.player.rate=10;else if(st.playerLevel===3)st.player.rate=7;else st.player.rate=4}st.score+=50;break;
+    case'clock':st.frozen=true;st.freezeTimer=900;sf();st.score+=30;break;
+    case'bomb':st.bombs++;st.score+=20;break;
+    case'palette':st.skin=(st.skin+1)%SKINS.length;if(!st.unlockedSkins.includes(st.skin))st.skin=0;st.score+=20;break;
+    case'missile':st.missileActive=true;st.missileTimer=900;st.player.rate=Math.max(3,st.player.rate-5);st.score+=30;break;
+    case'heart':if(st.lives<5)st.lives++;st.score+=40;spP(st.player.x,st.player.y,'h',8);break;
+  }
+  updateHUD();
+}
+
+function checkWin(){
+  if(st.enemiesRemaining<=0&&st.enemiesOnScreen<=0&&!st.won){
+    st.won=true;bgmStop();sw();
+    if(st.difficulty!=='infinite'){
+      if(st.level>=st.unlockedLevels)st.unlockedLevels=Math.min(10,st.level+1);
+      saveProgress();
+    }
+    scene='win';
+  }
+}
+
+function updateHUD(){
+  let h=document.getElementById('hud');
+  document.getElementById('hscore').textContent='⭐ '+st.score;
+  document.getElementById('hlives').textContent='❤️'.repeat(Math.max(0,st.lives));
+  document.getElementById('hlevel').textContent='Lv.'+st.playerLevel;
+  let info=[];
+  if(st.bombs>0)info.push('💣x'+st.bombs);
+  if(st.frozen)info.push('❄️'+Math.ceil(st.freezeTimer/60)+'s');
+  if(st.missileActive)info.push('🚀');
+  document.getElementById('hinfo').textContent=info.join(' ');
+}
+
+function saveProgress(){
+  try{localStorage.setItem('ft_unlocked',JSON.stringify({levels:st.unlockedLevels,skins:st.unlockedSkins}))}catch(e){}
+}
+function loadProgress(){
+  try{let d=JSON.parse(localStorage.getItem('ft_unlocked'));if(d){st.unlockedLevels=d.levels||1;st.unlockedSkins=d.skins||[0]}}catch(e){}
+}
+
+// ==================== 更新游戏 ====================
+function updateGame(){
+  if(st.paused||st.gameOver||st.won)return;
+  st.fc++;
+
+  if(st.frozen){st.freezeTimer--;if(st.freezeTimer<=0)st.frozen=false}
+  if(st.invincible>0)st.invincible--;
+  if(st.shakeT>0)st.shakeT--;
+  if(st.missileActive){st.missileTimer--;if(st.missileTimer<=0){st.missileActive=false;if(st.playerLevel===1)st.player.rate=14;else if(st.playerLevel===2)st.player.rate=10;else if(st.playerLevel===3)st.player.rate=7;else st.player.rate=4}}
+
+  let p=st.player;
+  if(p&&p.alive){
+    if(p.cd>0)p.cd--;
+    // ★ 自由移动系统 — 移除网格对齐，即时转向
+    let md=-1,moving=false;
+    if(keys['ArrowUp']||keys['KeyW']||mJoyDY<-12){md=0;moving=true}
+    else if(keys['ArrowDown']||keys['KeyS']||mJoyDY>12){md=2;moving=true}
+    else if(keys['ArrowLeft']||keys['KeyA']||mJoyDX<-12){md=3;moving=true}
+    else if(keys['ArrowRight']||keys['KeyD']||mJoyDX>12){md=1;moving=true}
+
+    if(moving){
+      p.dir=md; // ★ 即时转向，无需网格对齐
+      let nx=p.x,ny=p.y;
+      if(md===0)ny-=p.spd;else if(md===2)ny+=p.spd;else if(md===1)nx+=p.spd;else nx-=p.spd;
+      if(canMove(p,nx,ny)){p.x=nx;p.y=ny}
+      else{
+        // 尝试沿单个轴滑动
+        if(md===0||md===2){if(canMove(p,p.x,ny))p.y=ny}
+        else{if(canMove(p,nx,p.y))p.x=nx}
+      }
+    }
+    if(keys['Space']||mFire)playerShoot();
+    if(keys['KeyF']||mBomb){if(!keys._b&&!mBomb._u){throwBomb();keys._b=true;if(mBomb)mBomb._u=true}}
+    if(!keys['KeyF'])keys._b=false;
+  }
+
+  // 敌人
+  for(let e of st.enemies){if(!e.alive)continue;if(e.cd>0)e.cd--;if(st.frozen)continue;
+    e.mcd--;if(e.mcd<=0){e.mcd=25+Math.floor(Math.random()*50);let dirs=[0,1,2,3];if(Math.random()<0.3&&p&&p.alive){let dx=p.x-e.x,dy=p.y-e.y;e.mdir=Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0)}else e.mdir=dirs[Math.floor(Math.random()*4)]}
+    e.dir=e.mdir; // ★ 即时转向
+    let nx=e.x,ny=e.y;if(e.dir===0)ny-=e.spd;else if(e.dir===2)ny+=e.spd;else if(e.dir===1)nx+=e.spd;else nx-=e.spd;
+    if(canMove(e,nx,ny)){e.x=nx;e.y=ny}else e.mcd=0;
+    if(p&&p.alive&&e.cd<=0){let ax=Math.abs(e.x-p.x)<GS*1.5,ay=Math.abs(e.y-p.y)<GS*1.5;if((ax||ay)&&Math.random()<LEVELS[st.level-1].rate){if(ax)e.dir=e.y<p.y?2:0;else e.dir=e.x<p.x?1:3;enemyShoot(e)}}
+  }
+
+  // 子弹
+  for(let b of st.bullets){if(!b.alive)continue;b.x+=b.dx;b.y+=b.dy;if(b.x<0||b.x>CW||b.y<0||b.y>CH){b.alive=false;continue}
+    let tr=Math.floor(b.y/GS),tc=Math.floor(b.x/GS);if(tr>=0&&tr<ROWS&&tc>=0&&tc<COLS){let tl=st.map[tr][tc];if(tl===1){b.alive=false;st.map[tr][tc]=0;spP(tc*GS+GS/2,tr*GS+GS/2,'x',4);sh()}else if(tl===2){b.alive=false;spP(b.x,b.y,'x',2);sh()}}
+    if(!b.alive)continue;
+    if(b.isP){for(let e of st.enemies)if(e.alive&&Math.hypot(b.x-e.x,b.y-e.y)<TANK_R){b.alive=false;destroyEnemy(e);break}}
+    else if(p&&p.alive&&Math.hypot(b.x-p.x,b.y-p.y)<TANK_R){b.alive=false;hitPlayer()}
+  }
+
+  // 道具
+  for(let pu of st.powerUps){if(!pu.alive)continue;pu.life--;if(pu.life<=0){pu.alive=false;continue}if(p&&p.alive&&Math.hypot(p.x-pu.x,p.y-pu.y)<TANK_R+pu.s)collectPU(pu)}
+
+  if(st.enemiesRemaining>0&&st.enemiesOnScreen<4){st.enemySpawnCD--;if(st.enemySpawnCD<=0){spawnEnemy();st.enemySpawnCD=80}}
+
+  st.bullets=st.bullets.filter(b=>b.alive);st.enemies=st.enemies.filter(e=>e.alive);st.powerUps=st.powerUps.filter(p=>p.alive);
+  st.particles=st.particles.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.l--;return p.l>0});
+  if(st.difficulty==='infinite'&&st.enemiesRemaining<=0&&st.enemiesOnScreen<=0){st.enemiesRemaining=st.level*4+4;st.level++}
+  checkWin();updateHUD();
+}
+
+function renderGame(ctx){
+  ctx.clearRect(0,0,CW,CH);
+  let sx=0,sy=0;if(st.shakeT>0){sx=(Math.random()-0.5)*st.shakeI*2;sy=(Math.random()-0.5)*st.shakeI*2}
+  ctx.save();ctx.translate(sx,sy);
+
+  // === 动态背景 — 飘落花瓣 ===
+  for(let p of bgPetals){
+    p.x+=p.vx;p.y+=p.vy;p.rot+=p.rs;
+    if(p.y>CH+20){p.y=-20;p.x=Math.random()*CW}
+    if(p.x<-20)p.x=CW+20;if(p.x>CW+20)p.x=-20;
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
+    ctx.globalAlpha=p.alpha;ctx.font=p.size+'px serif';
+    ctx.fillText(p.ch,-p.size/2,p.size/2);
+    ctx.restore();
+  }
+  ctx.globalAlpha=1;
+
+  // === 动态背景 — 流动光点 ===
+  for(let s of bgSparkles){
+    s.x+=s.vx;s.y+=s.vy;s.tw+=s.ts;
+    if(s.y<-10){s.y=CH+10;s.x=Math.random()*CW}
+    if(s.x<-10)s.x=CW+10;if(s.x>CW+10)s.x=-10;
+    let a=s.alpha*(0.5+0.5*Math.sin(s.tw));
+    ctx.fillStyle='rgba(255,220,240,'+a+')';
+    ctx.beginPath();ctx.arc(s.x,s.y,s.size,0,Math.PI*2);ctx.fill();
+    // 十字光芒
+    ctx.fillStyle='rgba(255,255,255,'+(a*0.5)+')';
+    ctx.fillRect(s.x-s.size*0.3,s.y-s.size*2,s.size*0.6,s.size*4);
+    ctx.fillRect(s.x-s.size*2,s.y-s.size*0.3,s.size*4,s.size*0.6);
+  }
+
+  // === 城堡剪影 ===
+  ctx.fillStyle='rgba(30,10,50,0.3)';
+  let chx=CW*0.75,chy=CH*0.88,cw=100,ch=60;
+  ctx.fillRect(chx-cw*0.4,chy-ch,cw*0.15,ch);
+  ctx.fillRect(chx+cw*0.25,chy-ch,cw*0.15,ch);
+  ctx.fillRect(chx-cw*0.2,chy-ch*0.7,cw*0.4,ch*0.7);
+  // 塔尖
+  ctx.beginPath();ctx.moveTo(chx-cw*0.2,chy-ch*0.7);ctx.lineTo(chx,chy-ch*1.3);ctx.lineTo(chx+cw*0.2,chy-ch*0.7);ctx.fill();
+  ctx.beginPath();ctx.moveTo(chx-cw*0.4,chy-ch);ctx.lineTo(chx-cw*0.33,chy-ch*1.5);ctx.lineTo(chx-cw*0.25,chy-ch);ctx.fill();
+  ctx.beginPath();ctx.moveTo(chx+cw*0.25,chy-ch);ctx.lineTo(chx+cw*0.33,chy-ch*1.5);ctx.lineTo(chx+cw*0.4,chy-ch);ctx.fill();
+
+  // 地图
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)drawTile(ctx,st.map[r][c],c,r);
+
+  // 道具
+  for(let pu of st.powerUps)if(pu.alive)drawPU(ctx,pu);
+  // 子弹
+  for(let b of st.bullets)if(b.alive)drawBullet(ctx,b);
+  // 敌人
+  for(let e of st.enemies)if(e.alive)drawTank(ctx,e);
+  // 玩家
+  if(st.player&&st.player.alive){if(st.invincible>0&&Math.floor(st.invincible/4)%2===0)ctx.globalAlpha=0.35;drawTank(ctx,st.player);ctx.globalAlpha=1}
+  // 粒子 — 爱心/星星/花瓣
+  for(let p of st.particles){
+    ctx.save();ctx.globalAlpha=p.l/40;
+    ctx.translate(p.x,p.y);ctx.rotate(p.rot);
+    if(p.tp==='heart'){
+      ctx.fillStyle=p.c;
+      let h=p.s*1.2;
+      ctx.beginPath();ctx.moveTo(0,h*0.3);ctx.bezierCurveTo(-h*0.5,-h*0.3,-h,-h*0.1,0,h*0.6);ctx.bezierCurveTo(h,-h*0.1,h*0.5,-h*0.3,0,h*0.3);ctx.fill();
+    }else if(p.tp==='star'){
+      ctx.fillStyle=p.c;ctx.font=p.s*0.8+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText('⭐',0,0);
+    }else{
+      ctx.fillStyle=p.c;ctx.font=p.s+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText('🌸',0,0);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 冻结覆盖
+  if(st.frozen){ctx.fillStyle='rgba(135,206,235,0.06)';ctx.fillRect(0,0,CW,CH);ctx.fillStyle='#87ceeb';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('❄️ 冻结 '+Math.ceil(st.freezeTimer/60)+'s ❄️',CW/2,18);ctx.textAlign='start'}
+}
+
+// ==================== 场景渲染 ====================
+function render(){
+  let ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,CW,CH);
+  // 背景渐变
+  let bg=ctx.createRadialGradient(CW/2,CH/2,0,CW/2,CH/2,CW*0.8);
+  bg.addColorStop(0,'#2d1b4e');bg.addColorStop(1,'#0d0618');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,CW,CH);
+
+  // 动态背景 — 非游戏场景也显示花瓣和光点
+  if(scene!=='game'){
+    for(let p of bgPetals){
+      p.x+=p.vx;p.y+=p.vy;p.rot+=p.rs;
+      if(p.y>CH+20){p.y=-20;p.x=Math.random()*CW}
+      if(p.x<-20)p.x=CW+20;if(p.x>CW+20)p.x=-20;
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
+      ctx.globalAlpha=p.alpha*0.6;ctx.font=p.size+'px serif';
+      ctx.fillText(p.ch,-p.size/2,p.size/2);
+      ctx.restore();
+    }
+    ctx.globalAlpha=1;
+    for(let s of bgSparkles){
+      s.x+=s.vx;s.y+=s.vy;s.tw+=s.ts;
+      if(s.y<-10){s.y=CH+10;s.x=Math.random()*CW}
+      if(s.x<-10)s.x=CW+10;if(s.x>CW+10)s.x=-10;
+      let a=s.alpha*(0.5+0.5*Math.sin(s.tw))*0.6;
+      ctx.fillStyle='rgba(255,220,240,'+a+')';
+      ctx.beginPath();ctx.arc(s.x,s.y,s.size,0,Math.PI*2);ctx.fill();
+    }
+  }
+
+  switch(scene){
+    case'title':drawTitleScreen(ctx);break;
+    case'difficulty':drawDifficultyScreen(ctx);break;
+    case'levelSelect':drawLevelSelect(ctx);break;
+    case'tutorial':drawTutorialScreen(ctx);break;
+    case'skin':drawSkinScreen(ctx);break;
+    case'game':renderGame(ctx);if(st.paused)drawPauseScreen(ctx);break;
+    case'win':drawWinScreen(ctx);break;
+    case'gameover':drawGameOverScreen(ctx);break;
+  }
+  updateHUD();
+}
+
+// ==================== 输入处理 ====================
+let keys={},mJoyDX=0,mJoyDY=0,mFire=false,mBomb=false;
+document.addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='Space'||e.code==='KeyF')e.preventDefault();
+  if(e.code==='Escape'&&scene==='game'){if(st.gameOver||st.won)return;st.paused=!st.paused;if(st.paused)bgmStop();else bgmPlay()}
+  ai();ar();
+});
+document.addEventListener('keyup',e=>{keys[e.code]=false});
+
+// 虚拟摇杆
+let joy=document.getElementById('joy'),jt=document.getElementById('joy-thumb');
+function joyMove(e){
+  let r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,t=e.touches[0];
+  mJoyDX=t.clientX-cx;mJoyDY=t.clientY-cy;
+  let d=Math.hypot(mJoyDX,mJoyDY),mx=30;if(d>mx){mJoyDX=mJoyDX/d*mx;mJoyDY=mJoyDY/d*mx}
+  jt.style.transform='translate('+mJoyDX+'px,'+mJoyDY+'px)';
+}
+joy.addEventListener('touchstart',e=>{e.preventDefault();joyMove(e);ai();ar()});
+joy.addEventListener('touchmove',e=>{e.preventDefault();joyMove(e)});
+joy.addEventListener('touchend',e=>{e.preventDefault();mJoyDX=0;mJoyDY=0;jt.style.transform='translate(0px,0px)'});
+
+document.getElementById('mb-fire').addEventListener('touchstart',e=>{e.preventDefault();mFire=true;ai();ar()});
+document.getElementById('mb-fire').addEventListener('touchend',e=>{e.preventDefault();mFire=false});
+document.getElementById('mb-bomb').addEventListener('touchstart',e=>{e.preventDefault();mBomb=true;mBomb._u=false;ai();ar()});
+document.getElementById('mb-bomb').addEventListener('touchend',e=>{e.preventDefault();mBomb=false});
+document.getElementById('mb-pause').addEventListener('touchstart',e=>{e.preventDefault();if(scene!=='game'||st.gameOver||st.won)return;st.paused=!st.paused;if(st.paused)bgmStop();else bgmPlay()});
+
+// Canvas点击
+let canvas=document.getElementById('c');
+canvas.addEventListener('click',e=>{
+  ai();ar();
+  let rect=canvas.getBoundingClientRect();
+  let scaleX=CW/rect.width,scaleY=CH/rect.height;
+  let mx=(e.clientX-rect.left)*scaleX,my=(e.clientY-rect.top)*scaleY;
+
+  // 按钮位置检测
+  function btnHit(x,y,w,h){return mx>x-w/2&&mx<x+w/2&&my>y-h/2&&my<y+h/2}
+
+  if(scene==='title'){
+    if(btnHit(CW/2,CH*0.52,220,44)){scene='difficulty';sm()}
+    else if(btnHit(CW/2,CH*0.62,220,44)){scene='skin';sm()}
+    else if(btnHit(CW/2,CH*0.72,220,44)){scene='tutorial';sm()}
+  }
+  else if(scene==='difficulty'){
+    if(btnHit(CW/2,CH*0.38,220,44)){st.difficulty='easy';st.lives=3;scene='levelSelect';sm()}
+    else if(btnHit(CW/2,CH*0.50,220,44)){st.difficulty='hard';st.lives=1;scene='levelSelect';sm()}
+    else if(btnHit(CW/2,CH*0.62,220,44)){st.difficulty='infinite';st.lives=3;st.level=1;startGame();sm()}
+    else if(btnHit(CW/2,CH*0.78,220,44)){scene='title';sm()}
+  }
+  else if(scene==='levelSelect'){
+    let cols=5,startX=CW*0.12,startY=CH*0.22,gapX=CW*0.16,gapY=CH*0.2;
+    for(let i=0;i<10;i++){
+      let lx=startX+(i%cols)*gapX,ly=startY+Math.floor(i/cols)*gapY;
+      if(i<st.unlockedLevels&&btnHit(lx,ly,60,44)){st.level=i+1;startGame();sm();return}
+    }
+    if(btnHit(CW/2,CH*0.85,220,44)){scene='title';sm()}
+  }
+  else if(scene==='tutorial'){
+    if(btnHit(CW/2,CH*0.82,220,44)){scene='difficulty';sm()}
+    else if(btnHit(CW/2,CH*0.92,220,44)){scene='title';sm()}
+  }
+  else if(scene==='skin'){
+    let cols=5,startX=CW*0.08,gapX=CW*0.17;
+    for(let i=0;i<SKINS.length;i++){
+      let sx=startX+i*gapX;
+      if(btnHit(sx,CH*0.22,64,64)&&st.unlockedSkins.includes(i)){selectedSkin=i;st.skin=i;sm()}
+    }
+    if(btnHit(CW/2,CH*0.55,220,44)){scene='title';sm()}
+  }
+  else if(scene==='win'){
+    if(st.level<10&&btnHit(CW/2,CH*0.72,220,44)){st.level++;startGame();sm()}
+    else if(btnHit(CW/2,CH*0.82,220,44)){restartGame();sm()}
+    else if(btnHit(CW/2,CH*0.92,220,44)){toTitle();sm()}
+  }
+  else if(scene==='gameover'){
+    if(btnHit(CW/2,CH*0.55,220,44)){restartGame();sm()}
+    else if(btnHit(CW/2,CH*0.65,220,44)){toTitle();sm()}
+  }
+  else if(scene==='game'&&st.paused){
+    st.paused=false;bgmPlay();
+  }
+});
+
+function startGame(){
+  scene='game';st.score=0;st.playerLevel=1;st.skin=selectedSkin;st.bombs=0;st.levelComplete=false;
+  st.gameOver=false;st.won=false;st.fc=0;st.shakeT=0;
+  initLevel();bgmPlay();
+  document.getElementById('hud').classList.add('show');
+}
+
+function restartGame(){
+  if(st.difficulty==='easy')st.lives=3;else if(st.difficulty==='hard')st.lives=1;else st.lives=3;
+  startGame();
+}
+
+function toTitle(){
+  scene='title';bgmStop();st.gameOver=false;st.won=false;st.paused=false;
+  document.getElementById('hud').classList.remove('show');
+}
+
+// 移动端检测
+function checkMobile(){
+  let isM=/Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent)||window.innerWidth<700;
+  document.getElementById('mobile-ctrl').classList.toggle('show',isM&&scene==='game');
+}
+window.addEventListener('resize',checkMobile);
+let origStartGame=startGame;
+startGame=function(){origStartGame();checkMobile()};
+
+// ==================== 游戏循环 ====================
+function loop(){
+  if(scene==='game'&&!st.paused&&!st.gameOver&&!st.won)updateGame();
+  sceneTimer++;
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ==================== 启动 ====================
+loadProgress();
+initBgStars();
+initBgPetals();
+initBgSparkles();
+loop();
+ai();
+</script>
+</body>
+</html>
